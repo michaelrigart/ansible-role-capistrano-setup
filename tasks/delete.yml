@@ -1,8 +1,9 @@
 ---
-
-- name: remove users
-  user:
+- name: Remove users
+  ansible.builtin.user:
     name: '{{ item.name }}'
     remove: '{{ item.remove }}'
     state: absent
-  with_items: '{{ capistrano_setup_users_deleted }}'
+  loop: '{{ capistrano_setup_removals }}'
+  loop_control:
+    label: '{{ item.name }}'

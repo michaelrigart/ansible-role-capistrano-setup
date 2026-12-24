@@ -1,3 +1,222 @@
-- hosts: all
+---
+- name: Refuse to run outside a container
+  hosts: all
+  tags: always
+  tasks:
+    - name: Check that this is a container
+      ansible.builtin.assert:
+        that: ansible_facts.virtualization_type in ['docker', 'podman', 'container', 'containerd']
+        fail_msg: These tests create and delete users. Run them in a container, as the README shows.
+
+    - name: Let the role run on this host
+      ansible.builtin.group_by:
+        key: containers
+      changed_when: false
+
+- name: Run the role with its defaults
+  hosts: containers
+  tags: defaults
+  gather_facts: false
   roles:
-    - { role: ../../ansible-role-capistrano-setup, become: true }
+    - role: '{{ playbook_dir | dirname }}'
+      become: true
+
+- name: Run the role
+  hosts: containers
+  gather_facts: false
+  vars:
+    password_hash: "{{ '$6$testsalt$' ~ 'x' * 86 }}"
+    new_home_mode: "{{ {'Ubuntu': '751', 'Debian': '711'}[ansible_facts.distribution] }}"
+    capistrano_setup_users:
+      - name: web project
+        username: web
+        password: '{{ password_hash }}'
+        update_password: on_create
+        uid: 2001
+        groups: [adm]
+        home: /home/web
+        createhomedir: true
+        shell: /bin/bash
+        pub_key: deploy.pub
+        upload_key: true
+        project_directory: app
+        placeholder: index.html
+      - name: quoted project
+        username: quoted
+        password: '{{ password_hash }}'
+        update_password: on_create
+        uid: '2002'
+        groups: []
+        home: /home/quoted
+        createhomedir: 'yes'
+        shell: /bin/bash
+        pub_key: deploy.pub
+        upload_key: 'yes'
+        project_directory: app
+      - name: closed project
+        username: closed
+        password: '{{ password_hash }}'
+        update_password: on_create
+        uid: 2003
+        groups: []
+        home: /home/closed
+        createhomedir: true
+        shell: /bin/bash
+        pub_key: deploy.pub
+        upload_key: 'no'
+        project_directory: app
+      - name: managed project
+        username: managed
+        password: '{{ password_hash }}'
+        update_password: on_create
+        uid: 2004
+        groups: []
+        home: /srv/managed
+        createhomedir: 'no'
+        shell: /bin/bash
+        pub_key: deploy.pub
+        upload_key: true
+        project_directory: app
+        placeholder: index.html
+      - name: flat project
+        username: flat
+        password: '{{ password_hash }}'
+        update_password: on_create
+        uid: 2005
+        groups: []
+        home: /srv/flat
+        createhomedir: false
+        shell: /bin/bash
+        pub_key: deploy.pub
+        upload_key: false
+        project_directory: ''
+      - - name: bare project
+          username: bare
+          password: '{{ password_hash }}'
+          update_password: on_create
+          uid: 2006
+          groups: []
+          home: /srv/bare
+          createhomedir: 'no'
+          shell: /bin/bash
+          pub_key: deploy.pub
+          upload_key: false
+          project_directory: app
+    capistrano_setup_users_deleted:
+      - - name: removed
+          remove: true
+    expected_modes:
+      /home/web: '{{ new_home_mode }} web:web'
+      /home/web/app: 755 web:web
+      /home/web/app/releases: 755 web:web
+      /home/web/app/shared: 755 web:web
+      /home/web/app/current: 777 web:web
+      /home/web/app/current/: 755 web:web
+      /home/web/app/current/index.html: 644 web:web
+      /home/quoted: '{{ new_home_mode }} quoted:quoted'
+      /home/quoted/app/current/: 755 quoted:quoted
+      /home/quoted/.ssh: 750 quoted:quoted
+      /home/quoted/.ssh/authorized_keys: 640 quoted:quoted
+      /home/closed: 700 closed:closed
+      /home/closed/app: 755 closed:closed
+      /srv/managed: 750 managed:managed
+      /srv/managed/app: 755 managed:managed
+      /srv/managed/app/current/index.html: 600 managed:managed
+      /srv/flat: 755 flat:flat
+      /srv/flat/releases: 755 flat:flat
+      /srv/bare: 755 bare:bare
+      /srv/bare/app: 755 bare:bare
+  roles:
+    - role: '{{ playbook_dir | dirname }}'
+      become: true
+  post_tasks:
+    - name: Check modes and owners
+      ansible.builtin.command:
+        argv: [stat, --format, '%a %U:%G', '{{ item.key }}']
+      loop: '{{ expected_modes | dict2items }}'
+      register: found
+      changed_when: false
+      failed_when: found.stdout != item.value
+
+    - name: Check the fields of a user
+      ansible.builtin.command:
+        argv: '{{ item.command }}'
+      loop:
+        - command: [getent, passwd, web]
+          output: web:x:2001:2001:web project:/home/web:/bin/bash
+        - command: [id, --name, --groups, web]
+          output: web adm
+        - command: [cat, /home/web/.ssh/authorized_keys]
+          output: "{{ lookup('ansible.builtin.file', 'deploy.pub') }}"
+      register: field
+      changed_when: false
+      failed_when: field.stdout != item.output
+
+    - name: Check that a user has the given password
+      ansible.builtin.command: getent shadow quoted
+      register: shadow
+      changed_when: false
+      failed_when: shadow.stdout.split(':')[1] != password_hash
+
+    - name: Check that the web server can read the placeholder page
+      ansible.builtin.command: runuser -u www-data -- cat /home/web/app/current/index.html
+      register: page
+      changed_when: false
+      failed_when: page.stdout != lookup('ansible.builtin.file', 'index.html')
+
+    - name: Read the current release of the project without a placeholder
+      ansible.builtin.stat:
+        path: /home/quoted/app/current
+      register: empty_current
+
+    - name: List that release
+      ansible.builtin.find:
+        paths: /home/quoted/app/current/
+        file_type: any
+        hidden: true
+      register: empty_release
+
+    - name: Check that it is an empty initial release
+      ansible.builtin.assert:
+        that:
+          - empty_current.stat.lnk_source is match('/home/quoted/app/releases/[0-9]{14}$')
+          - empty_release.matched == 0
+
+    - name: Read the release that was already deployed
+      ansible.builtin.command: cat /srv/managed/app/current/index.html
+      register: deployed_page
+      changed_when: false
+
+    - name: Read where its current link points
+      ansible.builtin.stat:
+        path: /srv/managed/app/current
+      register: deployed_current
+
+    - name: List its releases
+      ansible.builtin.find:
+        paths: /srv/managed/app/releases
+        file_type: any
+      register: deployed_releases
+
+    - name: Check that the deployed release is untouched
+      ansible.builtin.assert:
+        that:
+          - deployed_page.stdout == 'deployed'
+          - deployed_current.stat.lnk_source == '/srv/managed/app/releases/20200101000000'
+          - deployed_releases.matched == 1
+
+    - name: Check what must not exist
+      ansible.builtin.stat:
+        path: '{{ item }}'
+      loop:
+        - /home/closed/.ssh
+        - /srv/managed/.ssh
+        - /home/removed
+      register: absent
+      failed_when: absent.stat.exists
+
+    - name: Check that the deleted user is gone
+      ansible.builtin.command: getent passwd removed
+      register: removed_user
+      changed_when: false
+      failed_when: removed_user.rc != 2
