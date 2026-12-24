@@ -112,6 +112,9 @@ With `createhomedir: false` no task sets the mode of an existing home. If that h
 project directory task still creates it on the way, owned by the user with mode `0755`, as it does
 today.
 
+One exception to both, unchanged: with an empty `project_directory` the home is itself the project
+directory, so every run gives it `0755` and the user's ownership.
+
 `tasks/structure.yml`:
 
 - One task creates the project directory, `releases` and `shared`, in place of three that differ
@@ -197,6 +200,7 @@ Each behaviour fix passes the revert check: undo it, see its case fail, restore 
 ## Risks
 
 - **Other local users can enter a new home.** They reach whatever its own modes allow, as on older
-  releases. The README says so, and that a home closed after the first run stays closed.
+  releases. The README says so, and that a home closed after the first run stays closed, unless
+  `project_directory` is empty.
 - **A later image or package changes behaviour.** The images are used by tag, so the next PR's CI
   shows it.
