@@ -182,7 +182,7 @@ strict umask shows any file or directory whose mode the role leaves open.
 | `createhomedir: true`, existing `0700` home | stays `0700`; the project structure exists |
 | `createhomedir: false`, existing `0750` home | stays `0750`, no `.ssh`; the project structure exists |
 | User in `capistrano_setup_users_deleted` | user and home are gone |
-| `.ssh`, the project directory, `releases` or `shared` is a link to a directory of root, each on its own | the run fails; that directory keeps its owner and mode and stays empty |
+| `.ssh`, the project directory, `releases`, `shared` or the new release directory (with a fixed `date`) is a link to a directory of root, each on its own | the run fails; that directory keeps its owner and mode and stays empty |
 | Quoted `'no'` in `createhomedir` with `upload_key: true`, and in `upload_key` with `createhomedir: true` | no `.ssh` in either home |
 | A list inside `capistrano_setup_users` or `capistrano_setup_users_deleted` | its entries count as entries of the outer list |
 | The fields of a user | groups, shell, comment, password and `authorized_keys` are as given; a password the user changed stays with `on_create` |
@@ -243,10 +243,11 @@ Each behaviour fix passes the revert check: undo it, see its case fail, restore 
      example `shared` to another disk, now stops with "already exists as a link". A bind mount works
      in its place.
    - What it does not cover, on 2.2 or now: a link higher up in a nested `project_directory` such as
-     `sites/app`, and an `authorized_keys` that is a link to a directory. Only (c) closes these. It
-     changes who creates the directories, breaks homes the user cannot write to, and needs the `acl`
-     package when Ansible does not log in as root, so it is a change of its own. The README says
-     that the role trusts its project users.
+     `sites/app`, a link at a `project_directory` written with a trailing `/` or `/.`, and an
+     `authorized_keys` that is a link to a directory. Only (c) closes all of these. It changes who
+     creates the directories, breaks homes the user cannot write to, and needs the `acl` package
+     when Ansible does not log in as root, so it is a change of its own. The README says that the
+     role trusts its project users.
    - To reverse: drop `follow: false` from the directory tasks.
 3. **A quoted `'no'` means no.** The old conditions took any text as yes, so `createhomedir: 'no'`
    with `upload_key: 'yes'` still managed `authorized_keys`. With `| bool` it does not, and a host
@@ -254,7 +255,8 @@ Each behaviour fix passes the revert check: undo it, see its case fail, restore 
    - Options: (a) let it mean no; (b) keep reading every text as yes.
    - Taken: (a). It is what the value says, and the `user` module always read it that way. The
      README names the accepted values and this effect.
-   - To reverse: compare the text with the empty string in place of `| bool`.
+   - To reverse: let any text but the empty one count as yes in those conditions, and leave `true`
+     and `false` as they are.
 4. **A list of lists keeps working.** `with_items` flattened one level and `loop` does not.
    `tasks/main.yml` passes each task file its list through `flatten(levels=1, skip_nulls=false)`, so
    an empty entry still stops the run in place of being skipped. This only keeps what worked.
