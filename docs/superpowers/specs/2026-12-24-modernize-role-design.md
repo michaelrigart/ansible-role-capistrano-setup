@@ -149,8 +149,9 @@ information only: Ansible does not refuse other versions.
 `.github/workflows/ci.yml` runs on `pull_request` with `contents: read` and two jobs:
 
 - **lint** installs `tests/requirements.txt`, then runs the syntax check and `ansible-lint --strict
-  --profile production`. Each also fails the job when its output holds a deprecation warning, in
-  Ansible's form (`DEPRECATION WARNING`) or Python's (`DeprecationWarning`).
+  --profile production`, with `--offline` added (Decisions made without you, 1). Each also fails the
+  job when its output holds a deprecation warning, in Ansible's form (`DEPRECATION WARNING`) or
+  Python's (`DeprecationWarning`).
 - **run** starts `tests/run.sh` in a container, once for `ubuntu:24.04` and once for
   `debian:trixie`.
 
@@ -207,13 +208,17 @@ Each behaviour fix passes the revert check: undo it, see its case fail, restore 
 
 ## Decisions made without you
 
-1. **`ansible-lint` runs with `--offline`.** Without it, `ansible-lint` 26.11.1 stops before linting,
-   because the Galaxy name it derives from the repository, `capistrano-setup`, holds a hyphen. It
-   happens in every checkout, so in CI too.
-   - Options: (a) add `--offline` to the command of done-when 2; (b) set a `role_name` without a
-     hyphen in `meta/main.yml`, which would rename the role on Galaxy and break playbooks that use
-     `MichaelRigart.capistrano-setup`; (c) switch the `role-name` rule off for the whole repository.
-   - Taken: (a). No rule is switched off. What the flag skips is the name check, installing the role
-     and its requirements into a cache (it has none), and refreshing the bundled schemas.
-   - To reverse: set `role_name` and `namespace` in `meta/main.yml` and drop the flag from
-     `tests/lint.sh`.
+1. **`ansible-lint` runs with `--offline`, so not with the exact command of done-when 2.** Without
+   the flag, `ansible-lint` 26.11.1 stops before it lints anything. It wants a full Galaxy name
+   without a hyphen, but `meta/main.yml` gives neither a role name nor a usable namespace, and from
+   the folder it derives `role-capistrano-setup`. That happens in every checkout, so in CI too.
+   - Options: (a) add `--offline`; (b) set a hyphen-free `role_name` and a `namespace` in
+     `meta/main.yml`, which would rename the role on Galaxy and break playbooks that use
+     `MichaelRigart.capistrano-setup`; (c) switch the `role-name` rule off for the whole repository;
+     (d) put `offline: true` in an `.ansible-lint` file, which keeps the exact command but is a file
+     outside May touch.
+   - Taken: (a). Every lint rule still runs, and done-when 2 and 3 count as met only with this flag
+     added. What it skips is the name check, installing the role and its requirements into a cache
+     (it has none), and refreshing the bundled schemas.
+   - Yours at the merge: accept this, or overrule it with (b) or (d).
+   - To reverse: apply (b) or (d) and drop the flag from `tests/lint.sh`.
