@@ -29,10 +29,11 @@ unchanged() {
 }
 
 refuses_link() {
-  local tag=$1 path=$2
+  local tag=$1 task=$2 path=$3
   if [[ -e $path ]]; then mv "$path" /tmp/saved; fi
   ln -s /srv/elsewhere "$path"
   if playbook --tags "$tag"; then fail "the role accepted a link at $path"; fi
+  [[ $(grep '^TASK' "$log" | tail -n 1) == *" : $task]"* ]] || fail "another task than '$task' stopped the run"
   [[ $(stat --format '%a %U:%G' /srv/elsewhere) == '700 root:root' ]] || fail "the role changed the target of $path"
   [[ -z $(ls -A /srv/elsewhere) ]] || fail "the role wrote to the target of $path"
   rm "$path"
@@ -79,13 +80,13 @@ play --tags delete.yml
 if id removed; then fail "--tags delete.yml did not delete the user"; fi
 
 install -d -m 0700 /srv/elsewhere
-refuses_link users /home/web/.ssh
-refuses_link structure.yml /home/web/app
-refuses_link structure.yml /home/web/app/releases
-refuses_link structure.yml /home/web/app/shared
+refuses_link users 'Create .ssh directory' /home/web/.ssh
+refuses_link structure.yml 'Create project directory' /home/web/app
+refuses_link structure.yml 'Create capistrano releases directory' /home/web/app/releases
+refuses_link structure.yml 'Create capistrano shared directory' /home/web/app/shared
 printf '#!/bin/sh\necho 20300101000000\n' > /usr/local/bin/date
 chmod +x /usr/local/bin/date
 rm /home/web/app/current
-refuses_link structure.yml /home/web/app/releases/20300101000000
+refuses_link structure.yml 'Create initial release' /home/web/app/releases/20300101000000
 
 echo "PASSED"
