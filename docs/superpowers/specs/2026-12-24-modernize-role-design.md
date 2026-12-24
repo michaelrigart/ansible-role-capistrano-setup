@@ -81,10 +81,9 @@ modes stay.
   `delete.yml`.
 - All modules get their full names, loops use `loop`, modes are quoted strings and booleans are
   `true`/`false`. Task names start with a capital, as the linter requires.
-- Every loop sets `loop_control.label` to the user name, plus the subdirectory where one task
-  creates several. This keeps the password hash out of normal output. A failed task and `-v` still
-  print the whole item: hiding that needs `no_log`, which would also hide why creating a user
-  failed.
+- Every loop sets `loop_control.label` to the user name. This keeps the password hash out of normal
+  output. A failed task and `-v` still print the whole item: hiding that needs `no_log`, which would
+  also hide why creating a user failed.
 - `item.createhomedir` and `item.upload_key` go through `| bool` in conditions, so quoted values
   keep working.
 
@@ -117,8 +116,9 @@ One exception to both, unchanged: when `project_directory` resolves to the home 
 
 `tasks/structure.yml`:
 
-- One task creates the project directory, `releases` and `shared`, in place of three that differ
-  only in the path.
+- Three tasks create the project directory, `releases` and `shared`, as today. One loop over all
+  three would go on to `releases` after the project directory was refused (Decisions made without
+  you, 2).
 - The timestamp comes from `ansible.builtin.command: date +%Y%m%d%H%M%S`, so it is still the
   server's own time.
 - The three release tasks loop over the registered `stat` results, which carry their user in
@@ -137,8 +137,8 @@ The README names each of these:
 3. The placeholder page is always `0644`. With the usual umask of `022` it already was; with a
    stricter one, such as `077`, it was `0600`, which the web server cannot read.
 4. Normal output shows user names in place of the whole user entry, password hash included.
-5. The run stops when `.ssh`, the project directory, `releases` or `shared` is a symbolic link
-   (Decisions made without you, 2).
+5. The run stops when `.ssh`, the project directory, `releases`, `shared` or the new release
+   directory is itself a symbolic link (Decisions made without you, 2).
 6. A quoted `'no'` or `'false'` in `createhomedir` or `upload_key` means no (Decisions made without
    you, 3).
 
@@ -182,8 +182,8 @@ strict umask shows any file or directory whose mode the role leaves open.
 | `createhomedir: true`, existing `0700` home | stays `0700`; the project structure exists |
 | `createhomedir: false`, existing `0750` home | stays `0750`, no `.ssh`; the project structure exists |
 | User in `capistrano_setup_users_deleted` | user and home are gone |
-| A project user replaces `.ssh` or `shared` with a link to a directory of root | that directory keeps its owner and mode |
-| Quoted `'no'` with `upload_key: true` | no `.ssh` |
+| `.ssh`, the project directory, `releases` or `shared` is a link to a directory of root, each on its own | the run fails; that directory keeps its owner and mode and stays empty |
+| Quoted `'no'` in `createhomedir` with `upload_key: true`, and in `upload_key` with `createhomedir: true` | no `.ssh` in either home |
 | A list inside `capistrano_setup_users` or `capistrano_setup_users_deleted` | its entries count as entries of the outer list |
 | The fields of a user | groups, shell, comment, password and `authorized_keys` are as given; a password the user changed stays with `on_create` |
 
@@ -230,17 +230,24 @@ Each behaviour fix passes the revert check: undo it, see its case fail, restore 
      (it has none), and refreshing the bundled schemas.
    - Yours at the merge: accept this, or overrule it with (b) or (d).
    - To reverse: apply (b) or (d) and drop the flag from `tests/lint.sh`.
-2. **The directory tasks no longer follow links.** Since Ansible 2.5 the `file` module follows a
-   symbolic link by default. A project user, or an application running as that user, can replace
-   `shared` with a link to `/etc`; the next run then gives `/etc` to that user, which leads to root.
-   Reproduced in a container on 2026-12-24. On Ansible 2.2 the run stopped at such a link.
-   - Options: (a) `follow: false` on the tasks for `.ssh` and for the project directory, `releases`
-     and `shared`; (b) leave it and name it as a known risk.
-   - Taken: (a), as the mandate's second expected decision says: it restores the old outcome, and a
-     run that stops is better than one that gives away a system directory. The cost: a host where an
-     administrator linked one of these directories, for example `shared` to another disk, now stops
-     with "already exists as a link". A bind mount works in its place.
-   - To reverse: drop `follow: false` from those two tasks.
+2. **The directory tasks refuse links again, as on Ansible 2.2.** Since Ansible 2.5 the `file`
+   module follows a symbolic link by default. A project user, or an application running as that
+   user, can replace `shared` with a link to a directory of root; the next run then gives that
+   directory to the user. For `/etc` that leads to root. Reproduced in a container on 2026-12-24.
+   - Options: (a) `follow: false` on every task that creates a directory in the project or `.ssh`;
+     (b) leave it and name it as a known risk; (c) run these tasks as the project user, so that a
+     link reaches nothing the user could not reach already.
+   - Taken: (a), as the mandate's second expected decision says: it restores the old outcome. A
+     refused project directory also stops the run before `releases` and `shared`, because they are
+     separate tasks. The cost: a host where an administrator linked one of these directories, for
+     example `shared` to another disk, now stops with "already exists as a link". A bind mount works
+     in its place.
+   - What it does not cover, on 2.2 or now: a link higher up in a nested `project_directory` such as
+     `sites/app`, and an `authorized_keys` that is a link to a directory. Only (c) closes these. It
+     changes who creates the directories, breaks homes the user cannot write to, and needs the `acl`
+     package when Ansible does not log in as root, so it is a change of its own. The README says
+     that the role trusts its project users.
+   - To reverse: drop `follow: false` from the directory tasks.
 3. **A quoted `'no'` means no.** The old conditions took any text as yes, so `createhomedir: 'no'`
    with `upload_key: 'yes'` still managed `authorized_keys`. With `| bool` it does not, and a host
    set up that way keeps the keys it has.
@@ -248,5 +255,6 @@ Each behaviour fix passes the revert check: undo it, see its case fail, restore 
    - Taken: (a). It is what the value says, and the `user` module always read it that way. The
      README names the accepted values and this effect.
    - To reverse: compare the text with the empty string in place of `| bool`.
-4. **A list of lists keeps working.** `with_items` flattened one level and `loop` does not, so every
-   loop over the two public variables uses `flatten(levels=1)`. This only keeps what worked.
+4. **A list of lists keeps working.** `with_items` flattened one level and `loop` does not.
+   `tasks/main.yml` passes each task file its list through `flatten(levels=1, skip_nulls=false)`, so
+   an empty entry still stops the run in place of being skipped. This only keeps what worked.
