@@ -1,69 +1,61 @@
 ---
-
-- name: create project directory
-  file:
-    path: '{{ item.home }}/{{ item.project_directory }}'
+- name: Create project, releases and shared directories
+  ansible.builtin.file:
+    path: '{{ item.0.home }}/{{ item.0.project_directory }}{{ item.1 }}'
     state: directory
-    owner: '{{ item.username }}'
-    group: '{{ item.username }}'
-    mode: 0755
-  with_items: '{{ capistrano_setup_users }}'
+    owner: '{{ item.0.username }}'
+    group: '{{ item.0.username }}'
+    mode: '0755'
+  loop: "{{ capistrano_setup_users | product(['', '/releases', '/shared']) }}"
+  loop_control:
+    label: '{{ item.0.username }}{{ item.1 }}'
 
-- name: create capistrano releases directory
-  file:
-    path: '{{ item.home }}/{{ item.project_directory }}/releases'
-    state: directory
-    owner: '{{ item.username }}'
-    group: '{{ item.username }}'
-    mode: 0755
-  with_items: '{{ capistrano_setup_users }}'
-
-- name: create capistrano shared directory
-  file:
-    path: '{{ item.home }}/{{ item.project_directory }}/shared'
-    state: directory
-    owner: '{{ item.username }}'
-    group: '{{ item.username }}'
-    mode: 0755
-  with_items: '{{ capistrano_setup_users }}'
-
-- name: generate timestamp for initial release
-  shell: date +'%Y%m%d%H%M%S'
+- name: Generate timestamp for initial release
+  ansible.builtin.command: date +%Y%m%d%H%M%S
   register: release_time
-  changed_when: False
+  changed_when: false
 
-- name: check which projects are active
-  stat:
+- name: Check which projects are active
+  ansible.builtin.stat:
     path: '{{ item.home }}/{{ item.project_directory }}/current'
-  with_items: '{{ capistrano_setup_users }}'
+  loop: '{{ capistrano_setup_users }}'
+  loop_control:
+    label: '{{ item.username }}'
   register: active_projects
 
-- name: create initial release
-  file:
-    path: '{{ item.1.home }}/{{ item.1.project_directory }}/releases/{{release_time.stdout}}'
+- name: Create initial release
+  ansible.builtin.file:
+    path: '{{ item.item.home }}/{{ item.item.project_directory }}/releases/{{ release_time.stdout }}'
     state: directory
-    owner: '{{ item.1.username }}'
-    group: '{{ item.1.username }}'
-    mode: 0755
-  with_indexed_items: '{{ capistrano_setup_users }}'
-  when: 'active_projects.results[{{item.0}}].stat.exists == false'
+    owner: '{{ item.item.username }}'
+    group: '{{ item.item.username }}'
+    mode: '0755'
+  loop: '{{ active_projects.results }}'
+  loop_control:
+    label: '{{ item.item.username }}'
+  when: not item.stat.exists
 
-- name: set current symlink to initial release
-  file:
-    src: '{{ item.1.home }}/{{ item.1.project_directory }}/releases/{{release_time.stdout}}'
-    dest: '{{ item.1.home }}/{{ item.1.project_directory }}/current'
+- name: Set current symlink to initial release
+  ansible.builtin.file:
+    src: '{{ item.item.home }}/{{ item.item.project_directory }}/releases/{{ release_time.stdout }}'
+    dest: '{{ item.item.home }}/{{ item.item.project_directory }}/current'
     state: link
-    owner: '{{ item.1.username }}'
-    group: '{{ item.1.username }}'
-  with_indexed_items: '{{ capistrano_setup_users }}'
-  when: active_projects.results[{{item.0}}].stat.exists == false
+    follow: false
+    owner: '{{ item.item.username }}'
+    group: '{{ item.item.username }}'
+  loop: '{{ active_projects.results }}'
+  loop_control:
+    label: '{{ item.item.username }}'
+  when: not item.stat.exists
 
-- name: upload placeholder page
-  copy:
-    src: '{{ item.1.placeholder }}'
-    dest: '{{ item.1.home }}/{{ item.1.project_directory }}/releases/{{release_time.stdout}}/{{ item.1.placeholder }}'
-    owner: '{{ item.1.username }}'
-    group: '{{ item.1.username }}'
-    mode:
-  with_indexed_items: '{{ capistrano_setup_users }}'
-  when: active_projects.results[{{item.0}}].stat.exists == false and item.1.placeholder is defined
+- name: Upload placeholder page
+  ansible.builtin.copy:
+    src: '{{ item.item.placeholder }}'
+    dest: '{{ item.item.home }}/{{ item.item.project_directory }}/releases/{{ release_time.stdout }}/{{ item.item.placeholder }}'
+    owner: '{{ item.item.username }}'
+    group: '{{ item.item.username }}'
+    mode: '0644'
+  loop: '{{ active_projects.results }}'
+  loop_control:
+    label: '{{ item.item.username }}'
+  when: not item.stat.exists and item.item.placeholder is defined

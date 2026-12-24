@@ -1,10 +1,12 @@
 ---
-
-- include: users.yml
+- name: Manage the project users
+  ansible.builtin.import_tasks: users.yml
   tags: users
 
-- include: structure.yml
+- name: Manage the project structure
+  ansible.builtin.import_tasks: structure.yml
   tags: structure.yml
 
-- include: delete.yml
+- name: Remove the deleted users
+  ansible.builtin.import_tasks: delete.yml
   tags: delete.yml
