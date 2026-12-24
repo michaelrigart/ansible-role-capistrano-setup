@@ -55,12 +55,15 @@ calls the same two scripts a person runs locally.
 - Produces: `tests/test.yml`, used with `-i tests/inventory`; loads the role as
   `{{ playbook_dir | dirname }}`.
 
-- [ ] **Step 1: Write `tests/test.yml`** with three plays on `all`:
-  1. Asserts that `ansible_facts.virtualization_type` is `docker`, `podman`, `container` or
-     `containerd`, with a message that names the README. The play has `tags: always`, so no
-     `--tags` skips it.
-  2. The role with its defaults. The play has `tags: defaults`.
-  3. The role with these users, then `post_tasks` that check the end state.
+- [ ] **Step 1: Write `tests/test.yml`** with three plays:
+  1. On `all`: asserts that `ansible_facts.virtualization_type` is `docker`, `podman`, `container` or
+     `containerd`, with a message that names the README, then adds the host to the group `containers`
+     with `group_by`. The play has `tags: always`.
+  2. On `containers`: the role with its defaults. The play has `tags: defaults`.
+  3. On `containers`: the role with these users, then `post_tasks` that check the end state.
+
+  `tests/inventory` declares `containers` as an empty group. Whatever tags are skipped, a host that did
+  not pass the first play is in no group the role runs on.
 
   | User | uid | home | createhomedir | upload_key | project_directory | Other |
   |---|---|---|---|---|---|---|
@@ -104,7 +107,9 @@ calls the same two scripts a person runs locally.
   3. Starting state: user `removed` with a home; `/home/closed` `0700` owned by 2003;
      `/srv/managed` `0750` owned by 2004, with `app/releases/20200101000000/index.html` (`deployed`,
      `0600`) and `app/current` linking to that release, all owned by 2004.
-  4. `--list-tags` must hold `TASK TAGS: [delete.yml, structure.yml, users]`.
+  4. `--list-tasks` must show one task of each file under its own tag: `Create users` under `[users]`,
+     `Set current symlink to initial release` under `[structure.yml]`, `Remove users` under
+     `[delete.yml]`.
   5. The playbook with `--tags defaults`: its recap must hold `changed=0` and `failed=0`.
   6. The playbook twice, under umask `077`, output shown and kept. Exit 1 on a failed run, on a
      deprecation warning, or on `testsalt` in the output.
@@ -154,7 +159,10 @@ calls the same two scripts a person runs locally.
   | `\| bool` on `createhomedir` for `.ssh` and the key | `/srv/managed/.ssh` exists |
   | `\| bool` on `upload_key` | the run itself, on user `quoted` |
   | `loop_control` on the users task | `testsalt` in the output |
-  | `not item.stat.exists` on the release, link or placeholder task | the deployed release of `managed` |
+  | `not item.stat.exists` on the release task | the releases of `managed`: two in place of one |
+  | `not item.stat.exists` on the link or the placeholder task | the run itself: there is no new release |
+  | the tags of two imports swapped | the `--list-tasks` check |
+  | the first play skipped with `--skip-tags always` | nothing runs on any host |
   | the `[]` defaults | the `--tags defaults` run |
   | `cryptography==50.0.2` replaced by `51.0.1` | `tests/lint.sh` |
 
