@@ -29,14 +29,14 @@ calls the same two scripts a person runs locally.
 
 ## Review Focus
 
-1. Both lists empty, the role's defaults: the role runs and changes nothing. Task 1, play 2.
-2. `project_directory` is empty and the home is missing: the home is created as the project directory,
-   `0755` and the user's. Task 1, user `flat`.
+1. Both lists empty, the role's defaults: the role runs and changes nothing. Task 1, play 2, run on
+   its own by `run.sh`.
+2. The home is missing with `createhomedir: false`: the home is created `0755` and the user's, also
+   when `project_directory` is empty. Task 1, users `bare` and `flat`.
 3. A playbook that selects the role's tags still finds them. Task 1, `run.sh`.
-4. A project that already has a `current`, as after a real deploy: nothing in it changes. Task 1,
-   second run.
-5. `upload_key: true` with `createhomedir: false`: no `.ssh` appears, as today. Task 1, user
-   `managed`.
+4. A project with a deployed release: `current`, the page and its mode stay, and no release is added.
+   Task 1, user `managed`.
+5. `upload_key: true` with `createhomedir: 'no'`, quoted: no `.ssh` appears. Task 1, user `managed`.
 
 ---
 
@@ -57,8 +57,9 @@ calls the same two scripts a person runs locally.
 
 - [ ] **Step 1: Write `tests/test.yml`** with three plays on `all`:
   1. Asserts that `ansible_facts.virtualization_type` is `docker`, `podman`, `container` or
-     `containerd`, with a message that names the README.
-  2. The role with its defaults.
+     `containerd`, with a message that names the README. The play has `tags: always`, so no
+     `--tags` skips it.
+  2. The role with its defaults. The play has `tags: defaults`.
   3. The role with these users, then `post_tasks` that check the end state.
 
   | User | uid | home | createhomedir | upload_key | project_directory | Other |
@@ -66,12 +67,13 @@ calls the same two scripts a person runs locally.
   | `web` | 2001 | `/home/web` | `true` | `true` | `app` | `placeholder: index.html`, `groups: [adm]` |
   | `quoted` | `'2002'` | `/home/quoted` | `'yes'` | `'yes'` | `app` | |
   | `closed` | 2003 | `/home/closed` | `true` | `false` | `app` | |
-  | `managed` | 2004 | `/srv/managed` | `false` | `true` | `app` | |
+  | `managed` | 2004 | `/srv/managed` | `'no'` | `true` | `app` | `placeholder: index.html` |
   | `flat` | 2005 | `/srv/flat` | `false` | `false` | `''` | |
+  | `bare` | 2006 | `/srv/bare` | `'no'` | `false` | `app` | |
 
-  All use `password: "{{ '$6$testsalt$' ~ 'x' * 86 }}"`, `update_password: on_create`, `groups: []`
-  unless given, and `pub_key: deploy.pub`. `capistrano_setup_users_deleted` holds `removed` with
-  `remove: true`.
+  All have `name: <username> project`, `shell: /bin/bash`, `pub_key: deploy.pub`, `update_password:
+  on_create`, `password: "{{ '$6$testsalt$' ~ 'x' * 86 }}"`, and `groups: []` unless given.
+  `capistrano_setup_users_deleted` holds `removed` with `remove: true`.
 
   Modes and owners, from `stat --format '%a %U:%G'`, one task that fails on any difference:
 
@@ -85,23 +87,28 @@ calls the same two scripts a person runs locally.
   | `/home/quoted/.ssh/authorized_keys` | `640 quoted:quoted` |
   | `/home/closed`, `/home/closed/app` | `700`, `755`, both `closed:closed` |
   | `/srv/managed`, `/srv/managed/app` | `750`, `755`, both `managed:managed` |
+  | `/srv/managed/app/current/index.html` | `600 managed:managed` |
   | `/srv/flat`, `/srv/flat/releases` | `755 flat:flat` |
+  | `/srv/bare`, `/srv/bare/app` | `755 bare:bare` |
 
   Further checks: `runuser -u www-data -- cat /home/web/app/current/index.html` prints
   `tests/files/index.html`; `/home/quoted/app/current` links to `/home/quoted/app/releases/` plus 14
-  digits, and that directory is empty; `/srv/managed/.ssh` and `/home/removed` do not exist; `getent
-  passwd removed` exits 2.
+  digits, and that directory is empty; `/srv/managed/app/current` still links to
+  `releases/20200101000000`, the only release there, and its page still reads `deployed`;
+  `/srv/managed/.ssh` and `/home/removed` do not exist; `getent passwd removed` exits 2.
 
 - [ ] **Step 2: Write `tests/run.sh`**, with `set -euo pipefail`, in this order:
   1. Exit 1 with a message unless `/.dockerenv` or `/run/.containerenv` exists, before anything else.
   2. Install `python3-venv` with apt and `tests/requirements.txt` into a virtual environment in
      `/tmp`.
   3. Starting state: user `removed` with a home; `/home/closed` `0700` owned by 2003;
-     `/srv/managed` `0750` owned by 2004.
+     `/srv/managed` `0750` owned by 2004, with `app/releases/20200101000000/index.html` (`deployed`,
+     `0600`) and `app/current` linking to that release, all owned by 2004.
   4. `--list-tags` must hold `TASK TAGS: [delete.yml, structure.yml, users]`.
-  5. The playbook twice, under umask `077`, output shown and kept. Exit 1 on a failed run, on a
+  5. The playbook with `--tags defaults`: its recap must hold `changed=0` and `failed=0`.
+  6. The playbook twice, under umask `077`, output shown and kept. Exit 1 on a failed run, on a
      deprecation warning, or on `testsalt` in the output.
-  6. Exit 1 unless the second run's recap holds `changed=0` and `failed=0`.
+  7. Exit 1 unless the second run's recap holds `changed=0` and `failed=0`.
 
 - [ ] **Step 3: See it fail on today's role.**
 
@@ -143,9 +150,12 @@ calls the same two scripts a person runs locally.
   | `not item.stat.exists` on that task | `/home/closed` mode |
   | `follow: false` | `/home/web/app/current` owner |
   | `mode: '0644'` on the placeholder | `index.html` mode |
-  | one `\| bool` | the run itself, on user `quoted` |
+  | `\| bool` on `createhomedir` for the `a+x` task | `/srv/bare` mode and owner |
+  | `\| bool` on `createhomedir` for `.ssh` and the key | `/srv/managed/.ssh` exists |
+  | `\| bool` on `upload_key` | the run itself, on user `quoted` |
   | `loop_control` on the users task | `testsalt` in the output |
-  | `when: not item.stat.exists` on the release task | the second run's `changed=0` |
+  | `not item.stat.exists` on the release, link or placeholder task | the deployed release of `managed` |
+  | the `[]` defaults | the `--tags defaults` run |
   | `cryptography==50.0.2` replaced by `51.0.1` | `tests/lint.sh` |
 
 ### Task 3: CI
