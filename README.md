@@ -64,8 +64,22 @@ Compared to the versions of this role for Ansible 2.2:
   then the project directory itself, and every run gives it mode `0755`.
 * The `current` symlink that the role creates belongs to the project user, not to root.
 * The placeholder page always gets mode `0644`, whatever the umask on the server is.
+* The run stops with "already exists as a link" when `.ssh`, the project directory, `releases`, `shared` or the new
+  release directory is a symbolic link. Following such a link would give its target, which can be any directory on the
+  server, to the project user. To keep one of these directories on another disk, use a bind mount.
+* `createhomedir` and `upload_key` take `true` and `false`, or `yes` and `no`, quoted or not. A quoted `no` used to count
+  as yes. With `createhomedir: 'no'` the role no longer updates `authorized_keys`, so a key that is already there stays
+  valid until you remove it.
 * The normal output shows user names in place of the whole user entry, which includes the password hash. A failed task
   and `-v` still show the whole entry.
+
+Security
+--------
+
+The role works as root inside directories that belong to the project users, so it trusts those users. It refuses the links
+named above, but not every link they could make: a link higher up in a nested `project_directory` such as `sites/app`, a
+link at a `project_directory` written with a trailing `/` or `/.`, and an `authorized_keys` that links to a directory are
+still followed.
 
 Tests
 -----
@@ -77,7 +91,7 @@ the other supported system:
 docker run --rm --volume "$PWD:/role:ro" debian:trixie /role/tests/run.sh
 ```
 
-The syntax check and the linter run on your own machine:
+The syntax check and the linter run on your own machine, with Python 3.12 or newer:
 
 ```sh
 python3 -m venv /tmp/capistrano-setup
