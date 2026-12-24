@@ -3,14 +3,14 @@
   ansible.builtin.group:
     name: '{{ item.username }}'
     gid: '{{ item.uid }}'
-  loop: '{{ capistrano_setup_users }}'
+  loop: '{{ capistrano_setup_projects }}'
   loop_control:
     label: '{{ item.username }}'
 
 - name: Check which home directories exist
   ansible.builtin.stat:
     path: '{{ item.home }}'
-  loop: '{{ capistrano_setup_users }}'
+  loop: '{{ capistrano_setup_projects }}'
   loop_control:
     label: '{{ item.username }}'
   register: existing_homes
@@ -27,7 +27,7 @@
     create_home: '{{ item.createhomedir }}'
     password: '{{ item.password }}'
     update_password: '{{ item.update_password }}'
-  loop: '{{ capistrano_setup_users }}'
+  loop: '{{ capistrano_setup_projects }}'
   loop_control:
     label: '{{ item.username }}'
 
@@ -45,10 +45,11 @@
   ansible.builtin.file:
     path: '~{{ item.username }}/.ssh'
     state: directory
+    follow: false
     owner: '{{ item.username }}'
     group: '{{ item.username }}'
     mode: '0750'
-  loop: '{{ capistrano_setup_users }}'
+  loop: '{{ capistrano_setup_projects }}'
   loop_control:
     label: '{{ item.username }}'
   when: item.createhomedir | bool and item.upload_key | bool
@@ -60,7 +61,7 @@
     owner: '{{ item.username }}'
     group: '{{ item.username }}'
     mode: '0640'
-  loop: '{{ capistrano_setup_users }}'
+  loop: '{{ capistrano_setup_projects }}'
   loop_control:
     label: '{{ item.username }}'
   when: item.createhomedir | bool and item.upload_key | bool

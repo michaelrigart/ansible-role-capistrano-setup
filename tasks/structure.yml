@@ -1,14 +1,39 @@
 ---
-- name: Create project, releases and shared directories
+- name: Create project directory
   ansible.builtin.file:
-    path: '{{ item.0.home }}/{{ item.0.project_directory }}{{ item.1 }}'
+    path: '{{ item.home }}/{{ item.project_directory }}'
     state: directory
-    owner: '{{ item.0.username }}'
-    group: '{{ item.0.username }}'
+    follow: false
+    owner: '{{ item.username }}'
+    group: '{{ item.username }}'
     mode: '0755'
-  loop: "{{ capistrano_setup_users | product(['', '/releases', '/shared']) }}"
+  loop: '{{ capistrano_setup_projects }}'
   loop_control:
-    label: '{{ item.0.username }}{{ item.1 }}'
+    label: '{{ item.username }}'
+
+- name: Create capistrano releases directory
+  ansible.builtin.file:
+    path: '{{ item.home }}/{{ item.project_directory }}/releases'
+    state: directory
+    follow: false
+    owner: '{{ item.username }}'
+    group: '{{ item.username }}'
+    mode: '0755'
+  loop: '{{ capistrano_setup_projects }}'
+  loop_control:
+    label: '{{ item.username }}'
+
+- name: Create capistrano shared directory
+  ansible.builtin.file:
+    path: '{{ item.home }}/{{ item.project_directory }}/shared'
+    state: directory
+    follow: false
+    owner: '{{ item.username }}'
+    group: '{{ item.username }}'
+    mode: '0755'
+  loop: '{{ capistrano_setup_projects }}'
+  loop_control:
+    label: '{{ item.username }}'
 
 - name: Generate timestamp for initial release
   ansible.builtin.command: date +%Y%m%d%H%M%S
@@ -18,7 +43,7 @@
 - name: Check which projects are active
   ansible.builtin.stat:
     path: '{{ item.home }}/{{ item.project_directory }}/current'
-  loop: '{{ capistrano_setup_users }}'
+  loop: '{{ capistrano_setup_projects }}'
   loop_control:
     label: '{{ item.username }}'
   register: active_projects
@@ -27,6 +52,7 @@
   ansible.builtin.file:
     path: '{{ item.item.home }}/{{ item.item.project_directory }}/releases/{{ release_time.stdout }}'
     state: directory
+    follow: false
     owner: '{{ item.item.username }}'
     group: '{{ item.item.username }}'
     mode: '0755'

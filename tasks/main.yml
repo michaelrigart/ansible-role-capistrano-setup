@@ -1,12 +1,18 @@
 ---
 - name: Manage the project users
   ansible.builtin.import_tasks: users.yml
+  vars:
+    capistrano_setup_projects: '{{ capistrano_setup_users | flatten(levels=1, skip_nulls=false) }}'
   tags: users
 
 - name: Manage the project structure
   ansible.builtin.import_tasks: structure.yml
+  vars:
+    capistrano_setup_projects: '{{ capistrano_setup_users | flatten(levels=1, skip_nulls=false) }}'
   tags: structure.yml
 
 - name: Remove the deleted users
   ansible.builtin.import_tasks: delete.yml
+  vars:
+    capistrano_setup_removals: '{{ capistrano_setup_users_deleted | flatten(levels=1, skip_nulls=false) }}'
   tags: delete.yml

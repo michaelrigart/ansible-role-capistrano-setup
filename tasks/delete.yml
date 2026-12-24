@@ -4,6 +4,6 @@
     name: '{{ item.name }}'
     remove: '{{ item.remove }}'
     state: absent
-  loop: '{{ capistrano_setup_users_deleted }}'
+  loop: '{{ capistrano_setup_removals }}'
   loop_control:
     label: '{{ item.name }}'

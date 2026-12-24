@@ -16,12 +16,14 @@
 - name: Run the role with its defaults
   hosts: containers
   tags: defaults
+  gather_facts: false
   roles:
     - role: '{{ playbook_dir | dirname }}'
       become: true
 
 - name: Run the role
   hosts: containers
+  gather_facts: false
   vars:
     password_hash: "{{ '$6$testsalt$' ~ 'x' * 86 }}"
     new_home_mode: "{{ {'Ubuntu': '751', 'Debian': '711'}[ansible_facts.distribution] }}"
@@ -61,7 +63,7 @@
         createhomedir: true
         shell: /bin/bash
         pub_key: deploy.pub
-        upload_key: false
+        upload_key: 'no'
         project_directory: app
       - name: managed project
         username: managed
@@ -88,21 +90,21 @@
         pub_key: deploy.pub
         upload_key: false
         project_directory: ''
-      - name: bare project
-        username: bare
-        password: '{{ password_hash }}'
-        update_password: on_create
-        uid: 2006
-        groups: []
-        home: /srv/bare
-        createhomedir: 'no'
-        shell: /bin/bash
-        pub_key: deploy.pub
-        upload_key: false
-        project_directory: app
+      - - name: bare project
+          username: bare
+          password: '{{ password_hash }}'
+          update_password: on_create
+          uid: 2006
+          groups: []
+          home: /srv/bare
+          createhomedir: 'no'
+          shell: /bin/bash
+          pub_key: deploy.pub
+          upload_key: false
+          project_directory: app
     capistrano_setup_users_deleted:
-      - name: removed
-        remove: true
+      - - name: removed
+          remove: true
     expected_modes:
       /home/web: '{{ new_home_mode }} web:web'
       /home/web/app: 755 web:web
@@ -134,6 +136,26 @@
       register: found
       changed_when: false
       failed_when: found.stdout != item.value
+
+    - name: Check the fields of a user
+      ansible.builtin.command:
+        argv: '{{ item.command }}'
+      loop:
+        - command: [getent, passwd, web]
+          output: web:x:2001:2001:web project:/home/web:/bin/bash
+        - command: [id, --name, --groups, web]
+          output: web adm
+        - command: [cat, /home/web/.ssh/authorized_keys]
+          output: "{{ lookup('ansible.builtin.file', 'deploy.pub') }}"
+      register: field
+      changed_when: false
+      failed_when: field.stdout != item.output
+
+    - name: Check that a user has the given password
+      ansible.builtin.command: getent shadow quoted
+      register: shadow
+      changed_when: false
+      failed_when: shadow.stdout.split(':')[1] != password_hash
 
     - name: Check that the web server can read the placeholder page
       ansible.builtin.command: runuser -u www-data -- cat /home/web/app/current/index.html
@@ -186,6 +208,7 @@
       ansible.builtin.stat:
         path: '{{ item }}'
       loop:
+        - /home/closed/.ssh
         - /srv/managed/.ssh
         - /home/removed
       register: absent
