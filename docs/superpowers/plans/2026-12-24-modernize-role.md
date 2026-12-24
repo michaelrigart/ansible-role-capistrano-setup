@@ -58,7 +58,7 @@ calls the same two scripts a person runs locally.
 - [ ] **Step 1: Write `tests/test.yml`** with three plays:
   1. On `all`: asserts that `ansible_facts.virtualization_type` is `docker`, `podman`, `container` or
      `containerd`, with a message that names the README, then adds the host to the group `containers`
-     with `group_by`. The play has `tags: always`.
+     with `group_by`, which counts as no change. The play has `tags: always`.
   2. On `containers`: the role with its defaults. The play has `tags: defaults`.
   3. On `containers`: the role with these users, then `post_tasks` that check the end state.
 
@@ -107,13 +107,15 @@ calls the same two scripts a person runs locally.
   3. Starting state: user `removed` with a home; `/home/closed` `0700` owned by 2003;
      `/srv/managed` `0750` owned by 2004, with `app/releases/20200101000000/index.html` (`deployed`,
      `0600`) and `app/current` linking to that release, all owned by 2004.
-  4. `--list-tasks` must show one task of each file under its own tag: `Create users` under `[users]`,
-     `Set current symlink to initial release` under `[structure.yml]`, `Remove users` under
-     `[delete.yml]`.
-  5. The playbook with `--tags defaults`: its recap must hold `changed=0` and `failed=0`.
-  6. The playbook twice, under umask `077`, output shown and kept. Exit 1 on a failed run, on a
+  4. The playbook with `--tags defaults`: its recap must hold `changed=0` and `failed=0`.
+  5. The playbook twice, under umask `077`, output shown and kept. Exit 1 on a failed run, on a
      deprecation warning, or on `testsalt` in the output.
-  7. Exit 1 unless the second run's recap holds `changed=0` and `failed=0`.
+  6. Exit 1 unless the first run's recap shows at least one change, which proves the role plays ran, and
+     the second run's holds `changed=0` and `failed=0`.
+  7. The tags, by effect: delete user `web` with its home and create `removed` again. After `--tags
+     users`, `web` exists without `/home/web/app`; after `--tags structure.yml`,
+     `/home/web/app/current` exists and `removed` still does; after `--tags delete.yml`, `removed` is
+     gone.
 
 - [ ] **Step 3: See it fail on today's role.**
 
@@ -161,7 +163,8 @@ calls the same two scripts a person runs locally.
   | `loop_control` on the users task | `testsalt` in the output |
   | `not item.stat.exists` on the release task | the releases of `managed`: two in place of one |
   | `not item.stat.exists` on the link or the placeholder task | the run itself: there is no new release |
-  | the tags of two imports swapped | the `--list-tasks` check |
+  | the tags of two imports swapped | the check of the tags by effect |
+  | `group_by` | the first run's recap |
   | the first play skipped with `--skip-tags always` | nothing runs on any host |
   | the `[]` defaults | the `--tags defaults` run |
   | `cryptography==50.0.2` replaced by `51.0.1` | `tests/lint.sh` |
