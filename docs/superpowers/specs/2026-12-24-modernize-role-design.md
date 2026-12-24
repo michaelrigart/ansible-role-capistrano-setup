@@ -137,6 +137,10 @@ The README names each of these:
 3. The placeholder page is always `0644`. With the usual umask of `022` it already was; with a
    stricter one, such as `077`, it was `0600`, which the web server cannot read.
 4. Normal output shows user names in place of the whole user entry, password hash included.
+5. The run stops when `.ssh`, the project directory, `releases` or `shared` is a symbolic link
+   (Decisions made without you, 2).
+6. A quoted `'no'` or `'false'` in `createhomedir` or `upload_key` means no (Decisions made without
+   you, 3).
 
 ### Metadata
 
@@ -178,6 +182,10 @@ strict umask shows any file or directory whose mode the role leaves open.
 | `createhomedir: true`, existing `0700` home | stays `0700`; the project structure exists |
 | `createhomedir: false`, existing `0750` home | stays `0750`, no `.ssh`; the project structure exists |
 | User in `capistrano_setup_users_deleted` | user and home are gone |
+| A project user replaces `.ssh` or `shared` with a link to a directory of root | that directory keeps its owner and mode |
+| Quoted `'no'` with `upload_key: true` | no `.ssh` |
+| A list inside `capistrano_setup_users` or `capistrano_setup_users_deleted` | its entries count as entries of the outer list |
+| The fields of a user | groups, shell, comment, password and `authorized_keys` are as given; a password the user changed stays with `on_create` |
 
 Each behaviour fix passes the revert check: undo it, see its case fail, restore it.
 
@@ -222,3 +230,23 @@ Each behaviour fix passes the revert check: undo it, see its case fail, restore 
      (it has none), and refreshing the bundled schemas.
    - Yours at the merge: accept this, or overrule it with (b) or (d).
    - To reverse: apply (b) or (d) and drop the flag from `tests/lint.sh`.
+2. **The directory tasks no longer follow links.** Since Ansible 2.5 the `file` module follows a
+   symbolic link by default. A project user, or an application running as that user, can replace
+   `shared` with a link to `/etc`; the next run then gives `/etc` to that user, which leads to root.
+   Reproduced in a container on 2026-12-24. On Ansible 2.2 the run stopped at such a link.
+   - Options: (a) `follow: false` on the tasks for `.ssh` and for the project directory, `releases`
+     and `shared`; (b) leave it and name it as a known risk.
+   - Taken: (a), as the mandate's second expected decision says: it restores the old outcome, and a
+     run that stops is better than one that gives away a system directory. The cost: a host where an
+     administrator linked one of these directories, for example `shared` to another disk, now stops
+     with "already exists as a link". A bind mount works in its place.
+   - To reverse: drop `follow: false` from those two tasks.
+3. **A quoted `'no'` means no.** The old conditions took any text as yes, so `createhomedir: 'no'`
+   with `upload_key: 'yes'` still managed `authorized_keys`. With `| bool` it does not, and a host
+   set up that way keeps the keys it has.
+   - Options: (a) let it mean no; (b) keep reading every text as yes.
+   - Taken: (a). It is what the value says, and the `user` module always read it that way. The
+     README names the accepted values and this effect.
+   - To reverse: compare the text with the empty string in place of `| bool`.
+4. **A list of lists keeps working.** `with_items` flattened one level and `loop` does not, so every
+   loop over the two public variables uses `flatten(levels=1)`. This only keeps what worked.
