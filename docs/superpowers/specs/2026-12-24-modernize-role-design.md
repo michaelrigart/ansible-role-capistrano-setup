@@ -1,6 +1,7 @@
 # Modernize ansible-role-capistrano-setup
 
-**Status:** In progress
+**Status:** Implemented
+**Merge request:** [pull request](https://github.com/michaelrigart/ansible-role-capistrano-setup/pulls?q=is%3Apr+head%3Afeat%2Fmodernize)
 **Sign-off:** Michael, 2026-12-24: "I follow your recommendations"
 **Date:** 2026-12-24
 **Branch:** `feat/modernize`, from `origin/master` at `1162eaf`
