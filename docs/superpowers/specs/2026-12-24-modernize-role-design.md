@@ -14,10 +14,11 @@ top, at about 130 lines.
   and tags unchanged.
 - **Done when.** A real run on both systems gives a project the web server can read, and a second
   run changes nothing; the syntax check and `ansible-lint` are clean; CI runs all of it on every PR.
-- **Your choices.** The role adds `a+x` to a home directory it creates. CI also runs the role for
-  real on both systems. The metadata names only Ubuntu 24.04, Debian 13 and Ansible 2.21.
-- **Changes a user notices.** Home directories can be entered by others, the `current` symlink
-  belongs to the project user, and normal output no longer prints password hashes.
+- **Your choices.** The role adds `a+x` to a home directory it creates; a home that already exists
+  keeps its mode. CI also runs the role for real on both systems. The metadata names only Ubuntu
+  24.04, Debian 13 and Ansible 2.21.
+- **Changes a user notices.** New homes can be entered by others, `current` belongs to the project
+  user, the placeholder is always `0644`, and normal output shows no password hashes.
 
 ## Mandate
 
@@ -26,8 +27,8 @@ top, at about 130 lines.
 - **Done when.**
   1. `tests/run.sh` passes in an `ubuntu:24.04` and a `debian:trixie` container: every check under
      Testing holds, and the second run reports `changed=0` and `failed=0`.
-  2. `ansible-playbook -i tests/inventory tests/test.yml --syntax-check` exits 0 without Ansible's
-     `DEPRECATION WARNING`, and `ansible-lint --strict --profile production` exits 0.
+  2. `ansible-playbook -i tests/inventory tests/test.yml --syntax-check` and `ansible-lint --strict
+     --profile production` exit 0, and neither prints a deprecation warning of any kind.
   3. `.github/workflows/ci.yml` runs 1 and 2 on every pull request and is green on this one.
   4. The README names the supported versions, every behaviour change and how to run the tests.
 - **May touch.** This repository only, on `feat/modernize`: `tasks/`, `defaults/`, `meta/`,
@@ -39,6 +40,9 @@ top, at about 130 lines.
   release of the same minor version, at least seven days old, may replace it.
   - `ansible-core` 2.21.7, https://pypi.org/project/ansible-core/ (released 2026-11-30)
   - `ansible-lint` 26.11.1, https://pypi.org/project/ansible-lint/ (released 2026-11-25)
+  - `cryptography` 50.0.2, https://pypi.org/project/cryptography/ (released 2026-09-30). Ansible
+    needs this package anyway; the pin is there because 51.0.0 and later make `ansible-core` 2.21.7
+    print a deprecation warning about its own code.
   - `actions/checkout` v7.0.1, https://github.com/actions/checkout (released 2026-07-20), pinned to
     commit `3d3c42e5aac5ba805825da76410c181273ba90b1`
   - The official Docker Hub images `ubuntu:24.04` and `debian:trixie`, by tag, as systems under
@@ -84,23 +88,29 @@ modes stay.
 - `item.createhomedir` and `item.upload_key` go through `| bool` in conditions, so quoted values
   keep working.
 
-`tasks/users.yml` gets one new task, after the users are created and before `.ssh`:
+`tasks/users.yml` gets two new tasks. Before the users are created, a `stat` registers which homes
+exist. After that, and before `.ssh`:
 
 ```yaml
-- name: Let other users enter the home directory
+- name: Let other users enter a new home directory
   ansible.builtin.file:
-    path: '{{ item.home }}'
+    path: '{{ item.item.home }}'
     state: directory
     mode: a+x
-  loop: '{{ capistrano_setup_users }}'
+  loop: '{{ existing_homes.results }}'
   loop_control:
-    label: '{{ item.username }}'
-  when: item.createhomedir | bool
+    label: '{{ item.item.username }}'
+  when: item.item.createhomedir | bool and not item.stat.exists
 ```
 
-The mode is symbolic on purpose. It only ever adds the right to enter: `0700` becomes `0711`, `0750`
-becomes `0751`, and an existing `0755` home stays as it is. With `createhomedir: false` the home is
-managed elsewhere, and the role does not touch it.
+The symbolic mode only adds the right to enter: `0700` becomes `0711` and `0750` becomes `0751`. A
+home that already exists keeps its mode, so a home someone closed on purpose stays closed. If a run
+stops between creating the user and this task, the next run sees an existing home and leaves it
+closed; the README names the `chmod a+x` that opens it.
+
+With `createhomedir: false` no task sets the mode of an existing home. If that home is missing, the
+project directory task still creates it on the way, owned by the user with mode `0755`, as it does
+today.
 
 `tasks/structure.yml`:
 
@@ -112,7 +122,18 @@ managed elsewhere, and the role does not touch it.
   `item.item`, in place of indexing one list by the position in another.
 - The `current` symlink is created with `follow: false`, so its owner is the project user. An
   existing `current` is never touched, as today.
-- The placeholder page gets an explicit `0644`, the mode it already ends up with.
+- The placeholder page gets an explicit `0644`, because the linter refuses a task that leaves the
+  mode open.
+
+### Behaviour changes
+
+The README names each of these:
+
+1. A home directory the role creates gets `a+x`.
+2. The `current` symlink the role creates belongs to the project user, not to root.
+3. The placeholder page is always `0644`. With the usual umask of `022` it already was; with a
+   stricter one, such as `077`, it was `0600`, which the web server cannot read.
+4. Normal output shows user names in place of the whole user entry, password hash included.
 
 ### Metadata
 
@@ -124,14 +145,13 @@ information only: Ansible does not refuse other versions.
 
 `.github/workflows/ci.yml` runs on `pull_request` with `contents: read` and two jobs:
 
-- **lint** installs `tests/requirements.txt`, then runs the syntax check, failing on `DEPRECATION
-  WARNING`, and `ansible-lint --strict --profile production`.
+- **lint** installs `tests/requirements.txt`, then runs the syntax check and `ansible-lint --strict
+  --profile production`. Each also fails the job when its output holds a deprecation warning, in
+  Ansible's form (`DEPRECATION WARNING`) or Python's (`DeprecationWarning`).
 - **run** starts `tests/run.sh` in a container, once for `ubuntu:24.04` and once for
   `debian:trixie`.
 
-Both versions are pinned in `tests/requirements.txt` alone. `ansible-core` 2.21.7 also prints a
-`CryptographyDeprecationWarning` from its own code with a recent `cryptography` package. That is not
-about this role, so the check matches only Ansible's own `DEPRECATION WARNING`.
+The Python packages are pinned in `tests/requirements.txt` alone.
 
 ## Testing
 
@@ -142,15 +162,15 @@ docker run --rm -v "$PWD:/role:ro" debian:trixie /role/tests/run.sh
 ```
 
 It installs the pinned Ansible, prepares the starting state, runs `tests/test.yml` twice and fails
-on any failed check, on `DEPRECATION WARNING`, on the test password hash in the output, or on a
-second run that is not `changed=0`. The playbook refuses to run outside a container, because it
-creates and deletes users. It loads the role from its own checkout.
+on any failed check, on a deprecation warning in either form, on the test password hash in the
+output, or on a second run that is not `changed=0`. The playbook refuses to run outside a container,
+because it creates and deletes users. It loads the role from its own checkout.
 
 | Case | Must hold |
 |---|---|
 | User with a new home and a placeholder | `www-data` reads the page through `current`; `www-data` cannot list the home; `current` belongs to the user |
-| Same fields as quoted `"yes"`, no placeholder | home and `authorized_keys` exist, with the modes above |
-| Existing `0755` home | stays `0755` |
+| Same fields as quoted `"yes"`, no placeholder | `www-data` can enter the home; `authorized_keys` exists; `current` points to an empty initial release |
+| `createhomedir: true`, existing `0700` home | stays `0700`; the project structure exists |
 | `createhomedir: false`, existing `0750` home | stays `0750`, no `.ssh`; the project structure exists |
 | User in `capistrano_setup_users_deleted` | user and home are gone |
 
@@ -161,8 +181,10 @@ Each behaviour fix passes the revert check: undo it, see its case fail, restore 
 - **Leave homes closed and document it.** Every new host returns a 403 until the playbook opens the
   home.
 - **An optional `home_mode` field.** One more public variable, and the default would still be wrong.
-- **A fixed home mode such as `0711` or `0755`.** It would change existing homes, in either
-  direction.
+- **A fixed home mode such as `0711` or `0755`.** It would override what the system or an
+  administrator chose for the other bits.
+- **Opening every home with `createhomedir: true`.** It would undo a home closed on purpose, on
+  every run.
 - **Molecule for the real runs.** Several more dependencies for what one short script does.
 
 ## Not included
@@ -173,8 +195,7 @@ Each behaviour fix passes the revert check: undo it, see its case fail, restore 
 
 ## Risks
 
-- **Other local users can enter a home again.** They reach whatever its own modes allow, as on older
-  releases. The README says so, and how to avoid it: manage the home yourself and set
-  `createhomedir: false`.
+- **Other local users can enter a new home.** They reach whatever its own modes allow, as on older
+  releases. The README says so, and that a home closed after the first run stays closed.
 - **A later image or package changes behaviour.** The images are used by tag, so the next PR's CI
   shows it.
