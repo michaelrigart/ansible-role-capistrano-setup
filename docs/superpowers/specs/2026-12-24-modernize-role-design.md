@@ -161,15 +161,16 @@ The Python packages are pinned in `tests/requirements.txt` alone.
 docker run --rm -v "$PWD:/role:ro" debian:trixie /role/tests/run.sh
 ```
 
-It installs the pinned Ansible, prepares the starting state, runs `tests/test.yml` twice and fails
-on any failed check, on a deprecation warning in either form, on the test password hash in the
-output, or on a second run that is not `changed=0`. The playbook refuses to run outside a container,
-because it creates and deletes users. It loads the role from its own checkout.
+It installs the pinned Ansible, prepares the starting state, runs `tests/test.yml` twice under umask
+`077` and fails on any failed check, on a deprecation warning in either form, on the test password
+hash in the output, or on a second run that is not `changed=0`. The playbook refuses to run outside
+a container, because it creates and deletes users. It loads the role from its own checkout. The
+strict umask shows any file or directory whose mode the role leaves open.
 
 | Case | Must hold |
 |---|---|
-| User with a new home and a placeholder | `www-data` reads the page through `current`; `www-data` cannot list the home; `current` belongs to the user |
-| Same fields as quoted `"yes"`, no placeholder | `www-data` can enter the home; `authorized_keys` exists; `current` points to an empty initial release |
+| User with a new home and a placeholder | home is `0751` on Ubuntu and `0711` on Debian; `www-data` reads the page through `current`; the page is `0644`; `current` belongs to the user |
+| Same fields as quoted `"yes"`, no placeholder | home as above; `.ssh` is `0750` and `authorized_keys` `0640`, both the user's; `current` points to an empty initial release |
 | `createhomedir: true`, existing `0700` home | stays `0700`; the project structure exists |
 | `createhomedir: false`, existing `0750` home | stays `0750`, no `.ssh`; the project structure exists |
 | User in `capistrano_setup_users_deleted` | user and home are gone |
