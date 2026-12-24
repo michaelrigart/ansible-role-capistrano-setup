@@ -1,0 +1,180 @@
+# Modernize ansible-role-capistrano-setup
+
+**Status:** In progress
+**Sign-off:** pending
+**Date:** 2026-12-24
+**Branch:** `feat/modernize`, from `origin/master` at `1162eaf`
+**Size:** about 270 lines of non-test code, added plus deleted: the four task files (127 lines
+today) are rewritten, plus small edits to `defaults` and `meta` and one new workflow. Tests come on
+top, at about 130 lines.
+
+## Summary
+
+- **Goal.** The role works on ansible-core 2.21, on Ubuntu 24.04 and Debian 13, with its variables
+  and tags unchanged.
+- **Done when.** A real run on both systems gives a project the web server can read, and a second
+  run changes nothing; the syntax check and `ansible-lint` are clean; CI runs all of it on every PR.
+- **Your choices.** The role adds `a+x` to a home directory it creates. CI also runs the role for
+  real on both systems. The metadata names only Ubuntu 24.04, Debian 13 and Ansible 2.21.
+- **Changes a user notices.** Home directories can be entered by others, the `current` symlink
+  belongs to the project user, and normal output no longer prints password hashes.
+
+## Mandate
+
+- **Goal.** Make the role correct on ansible-core 2.21 for Ubuntu 24.04 and Debian 13, keeping its
+  public variables, tags and behaviour except for the changes this spec names.
+- **Done when.**
+  1. `tests/run.sh` passes in an `ubuntu:24.04` and a `debian:trixie` container: every check under
+     Testing holds, and the second run reports `changed=0` and `failed=0`.
+  2. `ansible-playbook -i tests/inventory tests/test.yml --syntax-check` exits 0 without Ansible's
+     `DEPRECATION WARNING`, and `ansible-lint --strict --profile production` exits 0.
+  3. `.github/workflows/ci.yml` runs 1 and 2 on every pull request and is green on this one.
+  4. The README names the supported versions, every behaviour change and how to run the tests.
+- **May touch.** This repository only, on `feat/modernize`: `tasks/`, `defaults/`, `meta/`,
+  `tests/`, `.github/workflows/ci.yml`, `README.md`, `.gitignore`, `docs/superpowers/`. Not
+  `LICENSE`, not `master`, no other role's repository.
+- **Increments.** One.
+- **Dependencies.** For tests and CI only; the role itself gets none. Each was looked up at its
+  registry on 2026-12-24 and is the intended one. If a pinned release proves broken, another patch
+  release of the same minor version, at least seven days old, may replace it.
+  - `ansible-core` 2.21.7, https://pypi.org/project/ansible-core/ (released 2026-11-30)
+  - `ansible-lint` 26.11.1, https://pypi.org/project/ansible-lint/ (released 2026-11-25)
+  - `actions/checkout` v7.0.1, https://github.com/actions/checkout (released 2026-07-20), pinned to
+    commit `3d3c42e5aac5ba805825da76410c181273ba90b1`
+  - The official Docker Hub images `ubuntu:24.04` and `debian:trixie`, by tag, as systems under
+    test, with the `python3-venv` package from their own archives.
+- **Pre-authorised actions.** None.
+- **Decisions I expect to make without you.**
+  1. The linter or CI reports something new: I fix the role. If a rule would force a behaviour
+     change, I skip that rule on that line only, with the reason.
+  2. A real run shows another difference caused by the current OS or Ansible: I restore the old
+     outcome in the smallest way and name it in the README. If that needs a new variable, I keep the
+     new default and document it instead.
+  3. Actions is disabled on the repository: I park enabling it for you and finish the rest.
+
+## What is wrong today
+
+Checked on 2026-12-24 in containers of both systems, with ansible-core 2.21.7:
+
+| Fault | Effect | Caught by lint or syntax check |
+|---|---|---|
+| `include:` was removed | nothing parses | yes |
+| `{{ }}` inside `when` | lint failure | yes |
+| New homes are `0750` (Ubuntu) or `0700` (Debian) | web server gets "Permission denied" | no |
+| `file` follows symlinks since Ansible 2.5 | `current` belongs to root | no |
+| A quoted `"yes"` in `createhomedir` or `upload_key` | the run stops on a non-boolean condition | no |
+| Loop items are printed in full | password hashes appear in normal output | no |
+| `tests/test.yml` loads `../../ansible-role-capistrano-setup` | another checkout is tested | no |
+
+Key login with the role's `0750` `.ssh` and `0640` `authorized_keys` works on both systems, so those
+modes stay.
+
+## Design
+
+### Tasks
+
+- `tasks/main.yml` uses `ansible.builtin.import_tasks`. The tags stay `users`, `structure.yml` and
+  `delete.yml`.
+- All modules get their full names, loops use `loop`, modes are quoted strings and booleans are
+  `true`/`false`. Task names start with a capital, as the linter requires.
+- Every loop sets `loop_control.label` to the user name, plus the subdirectory where one task
+  creates several. This keeps the password hash out of normal output. A failed task and `-v` still
+  print the whole item: hiding that needs `no_log`, which would also hide why creating a user
+  failed.
+- `item.createhomedir` and `item.upload_key` go through `| bool` in conditions, so quoted values
+  keep working.
+
+`tasks/users.yml` gets one new task, after the users are created and before `.ssh`:
+
+```yaml
+- name: Let other users enter the home directory
+  ansible.builtin.file:
+    path: '{{ item.home }}'
+    state: directory
+    mode: a+x
+  loop: '{{ capistrano_setup_users }}'
+  loop_control:
+    label: '{{ item.username }}'
+  when: item.createhomedir | bool
+```
+
+The mode is symbolic on purpose. It only ever adds the right to enter: `0700` becomes `0711`, `0750`
+becomes `0751`, and an existing `0755` home stays as it is. With `createhomedir: false` the home is
+managed elsewhere, and the role does not touch it.
+
+`tasks/structure.yml`:
+
+- One task creates the project directory, `releases` and `shared`, in place of three that differ
+  only in the path.
+- The timestamp comes from `ansible.builtin.command: date +%Y%m%d%H%M%S`, so it is still the
+  server's own time.
+- The three release tasks loop over the registered `stat` results, which carry their user in
+  `item.item`, in place of indexing one list by the position in another.
+- The `current` symlink is created with `follow: false`, so its owner is the project user. An
+  existing `current` is never touched, as today.
+- The placeholder page gets an explicit `0644`, the mode it already ends up with.
+
+### Metadata
+
+`meta/main.yml` lists Ubuntu `noble` and Debian `trixie`, sets `min_ansible_version: '2.21'` and
+replaces `categories` with `galaxy_tags`. The Galaxy name does not change. These fields are
+information only: Ansible does not refuse other versions.
+
+### CI
+
+`.github/workflows/ci.yml` runs on `pull_request` with `contents: read` and two jobs:
+
+- **lint** installs `tests/requirements.txt`, then runs the syntax check, failing on `DEPRECATION
+  WARNING`, and `ansible-lint --strict --profile production`.
+- **run** starts `tests/run.sh` in a container, once for `ubuntu:24.04` and once for
+  `debian:trixie`.
+
+Both versions are pinned in `tests/requirements.txt` alone. `ansible-core` 2.21.7 also prints a
+`CryptographyDeprecationWarning` from its own code with a recent `cryptography` package. That is not
+about this role, so the check matches only Ansible's own `DEPRECATION WARNING`.
+
+## Testing
+
+`tests/run.sh` is the one entry point, the same locally and in CI:
+
+```
+docker run --rm -v "$PWD:/role:ro" debian:trixie /role/tests/run.sh
+```
+
+It installs the pinned Ansible, prepares the starting state, runs `tests/test.yml` twice and fails
+on any failed check, on `DEPRECATION WARNING`, on the test password hash in the output, or on a
+second run that is not `changed=0`. The playbook refuses to run outside a container, because it
+creates and deletes users. It loads the role from its own checkout.
+
+| Case | Must hold |
+|---|---|
+| User with a new home and a placeholder | `www-data` reads the page through `current`; `www-data` cannot list the home; `current` belongs to the user |
+| Same fields as quoted `"yes"`, no placeholder | home and `authorized_keys` exist, with the modes above |
+| Existing `0755` home | stays `0755` |
+| `createhomedir: false`, existing `0750` home | stays `0750`, no `.ssh`; the project structure exists |
+| User in `capistrano_setup_users_deleted` | user and home are gone |
+
+Each behaviour fix passes the revert check: undo it, see its case fail, restore it.
+
+## Alternatives rejected
+
+- **Leave homes closed and document it.** Every new host returns a 403 until the playbook opens the
+  home.
+- **An optional `home_mode` field.** One more public variable, and the default would still be wrong.
+- **A fixed home mode such as `0711` or `0755`.** It would change existing homes, in either
+  direction.
+- **Molecule for the real runs.** Several more dependencies for what one short script does.
+
+## Not included
+
+- `--check` on a host without the project still stops at the initial release, as it does today.
+- Fields that are required today stay required.
+- Publishing to Galaxy.
+
+## Risks
+
+- **Other local users can enter a home again.** They reach whatever its own modes allow, as on older
+  releases. The README says so, and how to avoid it: manage the home yourself and set
+  `createhomedir: false`.
+- **A later image or package changes behaviour.** The images are used by tag, so the next PR's CI
+  shows it.
