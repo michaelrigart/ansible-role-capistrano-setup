@@ -136,7 +136,7 @@ calls the same two scripts a person runs locally.
 
 **Interfaces:**
 - Produces: `tests/lint.sh`, no arguments, needs the packages of `tests/requirements.txt` on `PATH`.
-  It runs the syntax check of `tests/test.yml` and `ansible-lint --strict --profile production` from
+  It runs the syntax check of `tests/test.yml` and `ansible-lint --offline --strict --profile production` (spec, Decisions 1) from
   the role's root, and exits 1 if either fails or prints a deprecation warning.
 
 - [ ] **Step 1: Write `tests/lint.sh`** and see it fail on today's role.

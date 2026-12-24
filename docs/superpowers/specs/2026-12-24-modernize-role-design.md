@@ -204,3 +204,16 @@ Each behaviour fix passes the revert check: undo it, see its case fail, restore 
   `project_directory` resolves to the home itself.
 - **A later image or package changes behaviour.** The images are used by tag, so the next PR's CI
   shows it.
+
+## Decisions made without you
+
+1. **`ansible-lint` runs with `--offline`.** Without it, `ansible-lint` 26.11.1 stops before linting,
+   because the Galaxy name it derives from the repository, `capistrano-setup`, holds a hyphen. It
+   happens in every checkout, so in CI too.
+   - Options: (a) add `--offline` to the command of done-when 2; (b) set a `role_name` without a
+     hyphen in `meta/main.yml`, which would rename the role on Galaxy and break playbooks that use
+     `MichaelRigart.capistrano-setup`; (c) switch the `role-name` rule off for the whole repository.
+   - Taken: (a). No rule is switched off. What the flag skips is the name check, installing the role
+     and its requirements into a cache (it has none), and refreshing the bundled schemas.
+   - To reverse: set `role_name` and `namespace` in `meta/main.yml` and drop the flag from
+     `tests/lint.sh`.
