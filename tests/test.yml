@@ -114,6 +114,7 @@
       /home/web/app/current/: 755 web:web
       /home/web/app/current/index.html: 644 web:web
       /home/quoted: '{{ new_home_mode }} quoted:quoted'
+      /home/quoted/app/current/: 755 quoted:quoted
       /home/quoted/.ssh: 750 quoted:quoted
       /home/quoted/.ssh/authorized_keys: 640 quoted:quoted
       /home/closed: 700 closed:closed

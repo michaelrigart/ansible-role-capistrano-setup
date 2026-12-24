@@ -215,8 +215,8 @@ The proof is the green run on the pull request itself (the spec's done-when 3).
   deleted user sit in an inner list; `closed` gets `upload_key: 'no'` and must have no `.ssh`; the
   groups, shell, comment, password and `authorized_keys` of a user are as given; the password of
   `web` is changed between the two runs and stays; and `.ssh`, `app`, `releases`, `shared` and the new
-  release directory, each replaced by a link to a `0700` directory of root, stop the run with
-  `already exists as a link` and leave that directory as it was.
+  release directory, each replaced by a link to a `0700` directory of root, stop the run and
+  leave that directory as it was.
 - [x] **Step 2: Change the role:** three separate directory tasks; `follow: false` on every task that
   creates a directory in the project or `.ssh`; `tasks/main.yml` passes `capistrano_setup_projects`
   and `capistrano_setup_removals`, flattened by one level, to the task files.

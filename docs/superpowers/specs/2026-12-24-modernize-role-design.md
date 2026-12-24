@@ -140,8 +140,8 @@ The README names each of these:
 4. Normal output shows user names in place of the whole user entry, password hash included.
 5. The run stops when `.ssh`, the project directory, `releases`, `shared` or the new release
    directory is itself a symbolic link (Decisions made without you, 2).
-6. A quoted `'no'` or `'false'` in `createhomedir` or `upload_key` means no (Decisions made without
-   you, 3).
+6. A quoted `'no'` or `'false'` in `createhomedir` or `upload_key` means no, and `y` and `t` no
+   longer mean yes (Decisions made without you, 3).
 
 ### Metadata
 
@@ -244,15 +244,17 @@ Each behaviour fix passes the revert check: undo it, see its case fail, restore 
      example `shared` to another disk, now stops with "already exists as a link". A bind mount works
      in its place.
    - What it does not cover, on 2.2 or now: a link higher up in a nested `project_directory` such as
-     `sites/app`, a link at a `project_directory` written with a trailing `/` or `/.`, and an
-     `authorized_keys` that is a link to a directory. Only (c) closes all of these. It changes who
-     creates the directories, breaks homes the user cannot write to, and needs the `acl` package
-     when Ansible does not log in as root, so it is a change of its own. The README says that the
-     role trusts its project users.
+     `sites/app`, a link at a `project_directory` written with a trailing `/` or `/.`, and a link to
+     a directory in the place of `authorized_keys` or, in a release directory the user made in
+     advance, of the placeholder page. Only (c) closes all of these. It changes who creates the
+     directories, breaks homes the user cannot write to, and needs the `acl` package when Ansible
+     does not log in as root, so it is a change of its own. The README says that the role trusts its
+     project users.
    - To reverse: drop `follow: false` from the directory tasks.
 3. **A quoted `'no'` means no.** The old conditions took any text as yes, so `createhomedir: 'no'`
    with `upload_key: 'yes'` still managed `authorized_keys`. With `| bool` it does not, and a host
-   set up that way keeps the keys it has.
+   set up that way keeps the keys it has. For the same reason `y` and `t` no longer count as yes:
+   Ansible prints a deprecation warning, the home stays closed and no key is uploaded.
    - Options: (a) let it mean no; (b) keep reading every text as yes.
    - Taken: (a). It is what the value says, and the `user` module always read it that way. The
      README names the accepted values and this effect.
