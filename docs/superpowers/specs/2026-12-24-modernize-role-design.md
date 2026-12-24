@@ -1,7 +1,7 @@
 # Modernize ansible-role-capistrano-setup
 
 **Status:** In progress
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-24: "I follow your recommendations"
 **Date:** 2026-12-24
 **Branch:** `feat/modernize`, from `origin/master` at `1162eaf`
 **Size:** about 270 lines of non-test code, added plus deleted: the four task files (127 lines
