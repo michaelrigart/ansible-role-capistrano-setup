@@ -1,0 +1,44 @@
+---
+name: CI
+
+'on': pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Syntax check and lint
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the role
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --requirement tests/requirements.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+
+      - name: Check the syntax and lint
+        run: tests/lint.sh
+
+  run:
+    name: Run on ${{ matrix.image }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:24.04', 'debian:trixie']
+    steps:
+      - name: Check out the role
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the role
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: docker run --rm --volume "$PWD:/role:ro" "$IMAGE" /role/tests/run.sh
