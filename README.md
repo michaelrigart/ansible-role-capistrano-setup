@@ -48,7 +48,7 @@ Example Playbook
 ```yaml
 - hosts: servers
   roles:
-     - { role: MichaelRigart.capistrano-setup, become: true }
+     - { role: michaelrigart.capistrano-setup, become: true }
 ```
 
 Changes in behaviour
@@ -85,11 +85,11 @@ of `authorized_keys` or of the placeholder page are still followed.
 Tests
 -----
 
-The tests create and delete users, so they only run in a container. This runs the role for real; use `ubuntu:24.04` for
-the other supported system:
+The tests create and delete users, so they only run in a container. This starts one with Docker and runs the role for
+real; use `ubuntu:24.04` for the other supported system:
 
 ```sh
-docker run --rm --volume "$PWD:/role:ro" debian:trixie /role/tests/run.sh
+tests/run.sh debian:13
 ```
 
 The syntax check and the linter run on your own machine, with Python 3.12 or newer:
