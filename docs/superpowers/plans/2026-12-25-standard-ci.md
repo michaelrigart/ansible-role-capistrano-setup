@@ -32,9 +32,13 @@ step 5, in `michaelrigart/ansible-role-aliases`
 **Files:** create `.ansible-lint`; replace `tests/lint.sh`
 
 - [ ] **Step 1:** Copy both files from aliases. `git hash-object` gives the same ids as there.
-- [ ] **Step 2:** `tests/lint.sh` exits 0 and prints that profile `production` passed. With a second
-  playbook `tests/broken.yml` that has an unknown play key, and with a task without a name in
-  `tests/test.yml`, it exits non-zero. Remove both.
+- [ ] **Step 2:** `tests/lint.sh` exits 0 and prints that profile `production` passed. Then three checks,
+  each on its own and restored before the next:
+  - a second playbook `tests/broken.yml` with an unknown play key, and a stand-in `ansible-lint` first on
+    the `PATH` that exits 0, so that only the syntax check can fail: non-zero;
+  - a task without a name in `tests/test.yml`: the syntax check passes and `ansible-lint` fails;
+  - a stand-in `ansible-lint` that prints `[DEPRECATION WARNING]: x` and exits 0: exit 1 with the `FAILED`
+    line.
 - [ ] **Step 3:** Commit: `Lint every test playbook with the shared settings`
 
 ## Task 2: One entry point for the tests
@@ -52,9 +56,11 @@ fresh container of that image. Without an image it prints `usage: tests/run.sh <
   `/role`, running `/role/tests/cases.sh`.
 - [ ] **Step 3:** Run it for `ubuntu:24.04` and `debian:13`: both end with `PASSED`, exit 0. The README
   shows this command.
-- [ ] **Step 4:** In `tests/test.yml`, expect mode `700` instead of `755` for `/home/web/app`: `run.sh`
-  exits non-zero at `Check modes and owners`. Restore it. Without an argument: usage, non-zero.
-  `tests/cases.sh` on the host still refuses to run.
+- [ ] **Step 4:** Each on its own and restored before the next:
+  - in `tests/test.yml`, expect mode `700` instead of `755` for `/home/web/app`: `run.sh` exits non-zero
+    at `Check modes and owners`;
+  - `tests/run.sh` without an argument: usage, non-zero;
+  - `tests/cases.sh` on the host: it refuses to run, non-zero.
 - [ ] **Step 5:** Commit: `Start the role's tests from the host`
 
 ## Task 3: The workflow
