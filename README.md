@@ -48,7 +48,7 @@ Example Playbook
 ```yaml
 - hosts: servers
   roles:
-     - { role: MichaelRigart.capistrano-setup, become: true }
+     - { role: michaelrigart.capistrano-setup, become: true }
 ```
 
 Changes in behaviour

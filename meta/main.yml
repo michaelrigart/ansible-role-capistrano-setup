@@ -1,9 +1,10 @@
 ---
 galaxy_info:
+  namespace: michaelrigart
   author: Michaël Rigart
-  description: An ansible role for creating the default project structure when using Capistrano as your application deployment tool.
-               This role will create a new system user / group for your deployment as well as set the default application structure for
-               Capistrano and put a placeholder page in an initial release.
+  description: >-
+    An ansible role for creating the default project structure when using Capistrano as your application deployment tool.
+    It creates a system user and group, the directories Capistrano deploys to and a placeholder page in an initial release.
   company: Netronix.be
   license: GPLv3
   min_ansible_version: '2.21'
